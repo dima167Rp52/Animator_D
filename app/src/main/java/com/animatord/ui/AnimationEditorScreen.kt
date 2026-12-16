@@ -40,6 +40,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+private data class UndoEntry(val frameId: String, val objects: List<DrawObject>)
+
 private val durationUnits = listOf(
     "мс" to 1L,
     "сек" to 1_000L,
@@ -84,6 +86,7 @@ fun AnimationEditorScreen(
     var showDurationUnits by remember { mutableStateOf(false) }
     var canvasZoom by remember { mutableFloatStateOf(1f) }
     var canvasPan by remember { mutableStateOf(Offset.Zero) }
+    val undoHistory = remember(initialProject.id) { mutableStateListOf<UndoEntry>() }
 
     val currentFrame = document.frames.getOrNull(frameIndex) ?: document.frames.first()
     val selectedDurationFactor = durationUnits.first { it.first == durationUnit }.second
@@ -108,6 +111,27 @@ fun AnimationEditorScreen(
 
     fun changeObjects(objects: List<DrawObject>) {
         updateCurrentFrame(currentFrame.copy(objects = objects))
+    }
+
+    fun saveUndoCheckpoint() {
+        val snapshot = UndoEntry(currentFrame.id, currentFrame.objects)
+        val last = undoHistory.lastOrNull()
+        if (last?.frameId != snapshot.frameId || last.objects != snapshot.objects) {
+            undoHistory.add(snapshot)
+            if (undoHistory.size > 50) undoHistory.removeAt(0)
+        }
+    }
+
+    fun undoLastAction() {
+        if (undoHistory.isEmpty()) return
+        val snapshot = undoHistory.removeAt(undoHistory.lastIndex)
+        val targetIndex = document.frames.indexOfFirst { it.id == snapshot.frameId }
+        if (targetIndex >= 0) {
+            val restoredFrames = document.frames.toMutableList()
+            restoredFrames[targetIndex] = restoredFrames[targetIndex].copy(objects = snapshot.objects)
+            changeDocument(document.copy(frames = restoredFrames))
+            if (targetIndex == frameIndex) selectedIds = emptySet()
+        }
     }
 
     fun saveDurationFromInput(value: String) {
@@ -272,6 +296,10 @@ fun AnimationEditorScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End
         ) {
+            TextButton(onClick = ::undoLastAction, enabled = undoHistory.isNotEmpty()) {
+                Text("↶ Назад")
+            }
+            Spacer(Modifier.weight(1f))
             Text("Масштаб холста", style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = { canvasZoom = (canvasZoom / 1.2f).coerceAtLeast(0.5f) }) { Text("−") }
@@ -291,6 +319,7 @@ fun AnimationEditorScreen(
             panOffset = canvasPan,
             onZoomChange = { canvasZoom = it },
             onPanChange = { canvasPan = it },
+            onBeforeObjectsChanged = ::saveUndoCheckpoint,
             onObjectsChanged = ::changeObjects,
             onSelectionChanged = { selectedIds = it },
             onColorPicked = { selectedColor = it },
@@ -507,6 +536,7 @@ fun AnimationEditorScreen(
                 TextButton(onClick = {
                     val value = textInput.trim()
                     if (value.isNotEmpty()) {
+                        saveUndoCheckpoint()
                         val textSize = 0.045f
                         val width = (value.length * textSize * 0.58f).coerceAtMost(1f - textPosition.x)
                         changeObjects(currentFrame.objects + DrawObject(
