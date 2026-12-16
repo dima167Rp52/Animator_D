@@ -8,6 +8,7 @@ A light-themed Android 2D animation editor built with Kotlin and Jetpack Compose
 - Autosave every 10 seconds and on exit
 - Brush, eraser, rectangle, oval and line tools
 - Brush-size control and a preset color palette
+- Undo button to revert the last drawing, fill or move action (up to 50 checkpoints)
 - HSV color square, hue slider and alpha/transparency control
 - Contiguous pixel flood fill: fills only the connected region matching the tapped pixel color, with other colors acting as boundaries
 - Eyedropper, region selection and object movement
