@@ -48,7 +48,9 @@ fun DrawingCanvas(
     brushSize: Float,
     enabled: Boolean,
     zoom: Float,
+    panOffset: Offset,
     onZoomChange: (Float) -> Unit,
+    onPanChange: (Offset) -> Unit,
     onObjectsChanged: (List<DrawObject>) -> Unit,
     onSelectionChanged: (Set<String>) -> Unit,
     onColorPicked: (Int) -> Unit,
@@ -66,7 +68,9 @@ fun DrawingCanvas(
     val latestColor by rememberUpdatedState(color)
     val latestBrushSize by rememberUpdatedState(brushSize)
     val latestZoom by rememberUpdatedState(zoom)
+    val latestPanOffset by rememberUpdatedState(panOffset)
     val latestOnZoomChange by rememberUpdatedState(onZoomChange)
+    val latestOnPanChange by rememberUpdatedState(onPanChange)
 
     val rasterImages = remember(objects) {
         objects.mapNotNull { obj ->
@@ -85,6 +89,8 @@ fun DrawingCanvas(
             .graphicsLayer {
                 scaleX = zoom
                 scaleY = zoom
+                translationX = panOffset.x
+                translationY = panOffset.y
                 transformOrigin = TransformOrigin.Center
             }
             .pointerInput(enabled) {
