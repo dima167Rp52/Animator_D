@@ -2,6 +2,7 @@ package com.animatord.export
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -10,6 +11,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.util.Base64
 import android.os.SystemClock
 import com.animatord.data.AnimationProject
 import com.animatord.data.DrawObject
@@ -52,7 +54,7 @@ object VideoExporter {
 
             project.frames.forEachIndexed { frameIndex, frame ->
                 val nextFrame = project.frames[(frameIndex + 1) % project.frames.size]
-                val repeats = (frame.durationMs.coerceIn(100, 5_000) / 33.33f).toInt().coerceAtLeast(1)
+                val repeats = (frame.durationMs.coerceIn(50, 86_400_000) / 33.33f).toInt().coerceAtLeast(1)
                 repeat(repeats) { sample ->
                     val progress = sample.toFloat() / repeats.toFloat()
                     val frameObjects = if (nextFrame.smoothMotion) {
@@ -142,6 +144,17 @@ object VideoExporter {
     }
 
     private fun drawObject(canvas: Canvas, obj: DrawObject, width: Int, height: Int) {
+        if (obj.tool == DrawingTool.FILL_REGION && obj.rasterPngBase64 != null) {
+            runCatching {
+                val bytes = Base64.decode(obj.rasterPngBase64, Base64.DEFAULT)
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bitmap != null) {
+                    canvas.drawBitmap(bitmap, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), null)
+                    bitmap.recycle()
+                }
+            }
+            return
+        }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (obj.tool == DrawingTool.ERASER) android.graphics.Color.WHITE else obj.color
             strokeWidth = max(1f, obj.strokeWidth * min(width, height))
@@ -175,6 +188,11 @@ object VideoExporter {
             DrawingTool.LINE -> {
                 paint.style = Paint.Style.STROKE
                 canvas.drawLine(obj.left * width, obj.top * height, obj.right * width, obj.bottom * height, paint)
+            }
+            DrawingTool.TEXT -> {
+                paint.style = Paint.Style.FILL
+                paint.textSize = obj.textSize * height
+                canvas.drawText(obj.text, obj.left * width, obj.top * height + paint.textSize, paint)
             }
             else -> Unit
         }
