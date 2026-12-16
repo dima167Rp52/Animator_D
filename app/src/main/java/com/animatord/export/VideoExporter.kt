@@ -11,10 +11,10 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.SystemClock
-import com.animatord.data.AnimationFrame
 import com.animatord.data.AnimationProject
 import com.animatord.data.DrawObject
 import com.animatord.data.DrawingTool
+import com.animatord.animation.interpolateObjects
 import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.min
@@ -136,9 +136,9 @@ object VideoExporter {
         return Triple(started, track, finished)
     }
 
-    private fun drawFrame(canvas: Canvas, frame: AnimationFrame, width: Int, height: Int) {
+    private fun drawFrame(canvas: Canvas, objects: List<DrawObject>, width: Int, height: Int) {
         canvas.drawColor(android.graphics.Color.WHITE)
-        frame.objects.forEach { obj -> drawObject(canvas, obj, width, height) }
+        objects.forEach { obj -> drawObject(canvas, obj, width, height) }
     }
 
     private fun drawObject(canvas: Canvas, obj: DrawObject, width: Int, height: Int) {
