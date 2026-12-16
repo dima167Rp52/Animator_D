@@ -1,6 +1,7 @@
 package com.animatord.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -113,6 +114,11 @@ fun AnimationEditorScreen(
                 }
             }
         }
+    }
+
+    BackHandler {
+        isPlaying = false
+        onBack(latestDocument)
     }
 
     LaunchedEffect(document.id) {
