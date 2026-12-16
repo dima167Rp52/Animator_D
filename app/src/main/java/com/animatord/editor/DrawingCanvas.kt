@@ -114,7 +114,16 @@ fun DrawingCanvas(
                             )
                             when (tool) {
                                 DrawingTool.BRUSH, DrawingTool.ERASER -> {
-                                    preview = preview?.let { it.copy(points = it.points + current) }
+                                    preview = preview?.let { old ->
+                                        val points = old.points + current
+                                        old.copy(
+                                            points = points,
+                                            left = points.minOf { it.x },
+                                            top = points.minOf { it.y },
+                                            right = points.maxOf { it.x },
+                                            bottom = points.maxOf { it.y }
+                                        )
+                                    }
                                 }
                                 DrawingTool.RECTANGLE, DrawingTool.OVAL, DrawingTool.LINE -> {
                                     preview = shapeObject(tool, start, current, latestColor, latestBrushSize)
