@@ -235,8 +235,8 @@ fun DrawingCanvas(
             }
     ) {
         withTransform({
-            scale(zoom, zoom, pivot = Offset(size.width / 2f, size.height / 2f))
             translate(panOffset.x, panOffset.y)
+            scale(zoom, zoom, pivot = Offset(size.width / 2f, size.height / 2f))
         }) {
             drawRect(Color.White)
             val all = latestObjects + listOfNotNull(preview)
