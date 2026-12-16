@@ -50,12 +50,19 @@ object VideoExporter {
             muxer = outputMuxer
             codec.start()
 
-            project.frames.forEach { frame ->
-                val repeats = (frame.durationMs.coerceIn(80, 10_000) / 33.33f).toInt().coerceAtLeast(1)
-                repeat(repeats) {
+            project.frames.forEachIndexed { frameIndex, frame ->
+                val nextFrame = project.frames[(frameIndex + 1) % project.frames.size]
+                val repeats = (nextFrame.durationMs.coerceIn(80, 10_000) / 33.33f).toInt().coerceAtLeast(1)
+                repeat(repeats) { sample ->
+                    val progress = sample.toFloat() / repeats.toFloat()
+                    val frameObjects = if (nextFrame.smoothMotion) {
+                        interpolateObjects(frame.objects, nextFrame.objects, progress)
+                    } else {
+                        frame.objects
+                    }
                     val canvas = surface.lockCanvas(null)
                     try {
-                        drawFrame(canvas, frame, width, height)
+                        drawFrame(canvas, frameObjects, width, height)
                     } finally {
                         surface.unlockCanvasAndPost(canvas)
                     }
