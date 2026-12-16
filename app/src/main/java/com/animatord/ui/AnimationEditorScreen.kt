@@ -176,12 +176,15 @@ fun AnimationEditorScreen(
                 isPlaying = false
                 onBack(latestDocument)
             }) { Text("‹ Назад") }
-            Text(
-                document.name,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                fontWeight = FontWeight.SemiBold
-            )
+            TextButton(
+                onClick = {
+                    renameValue = document.name
+                    showRenameDialog = true
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(document.name, maxLines = 1, fontWeight = FontWeight.SemiBold)
+            }
             TextButton(onClick = { showProjectExportDialog = true }) { Text("Экспорт") }
         }
 
@@ -372,6 +375,31 @@ fun AnimationEditorScreen(
                 onCheckedChange = { updateCurrentFrame(currentFrame.copy(smoothMotion = it)) }
             )
         }
+    }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Переименовать анимацию") },
+            text = {
+                OutlinedTextField(
+                    value = renameValue,
+                    onValueChange = { renameValue = it },
+                    label = { Text("Название проекта") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val newName = renameValue.trim()
+                    if (newName.isNotEmpty()) changeDocument(document.copy(name = newName))
+                    showRenameDialog = false
+                }) { Text("Сохранить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) { Text("Отмена") }
+            }
+        )
     }
 
     if (showProjectExportDialog) {
