@@ -52,7 +52,7 @@ object VideoExporter {
 
             project.frames.forEachIndexed { frameIndex, frame ->
                 val nextFrame = project.frames[(frameIndex + 1) % project.frames.size]
-                val repeats = (nextFrame.durationMs.coerceIn(80, 10_000) / 33.33f).toInt().coerceAtLeast(1)
+                val repeats = (frame.durationMs.coerceIn(100, 5_000) / 33.33f).toInt().coerceAtLeast(1)
                 repeat(repeats) { sample ->
                     val progress = sample.toFloat() / repeats.toFloat()
                     val frameObjects = if (nextFrame.smoothMotion) {
