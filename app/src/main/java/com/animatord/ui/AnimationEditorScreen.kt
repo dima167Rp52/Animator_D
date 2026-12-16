@@ -19,7 +19,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -84,7 +83,6 @@ fun AnimationEditorScreen(
     var durationInput by remember { mutableStateOf(initialProject.frames.firstOrNull()?.durationMs?.toString() ?: "500") }
     var showDurationUnits by remember { mutableStateOf(false) }
     var canvasZoom by remember { mutableFloatStateOf(1f) }
-    var canvasPan by remember { mutableStateOf(Offset.Zero) }
     val undoHistory = remember(initialProject.id) { mutableStateListOf<UndoEntry>() }
 
     val currentFrame = document.frames.getOrNull(frameIndex) ?: document.frames.first()
@@ -314,9 +312,6 @@ fun AnimationEditorScreen(
             brushSize = brushSize,
             enabled = !isPlaying,
             zoom = canvasZoom,
-            panOffset = canvasPan,
-            onZoomChange = { canvasZoom = it },
-            onPanChange = { canvasPan = it },
             onBeforeObjectsChanged = ::saveUndoCheckpoint,
             onObjectsChanged = ::changeObjects,
             onSelectionChanged = { selectedIds = it },
