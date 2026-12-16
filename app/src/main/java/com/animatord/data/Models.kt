@@ -5,7 +5,8 @@ import java.util.UUID
 
 @Serializable
 enum class DrawingTool {
-    BRUSH, ERASER, RECTANGLE, OVAL, LINE, FILL, EYEDROPPER, SELECT, MOVE
+    BRUSH, ERASER, RECTANGLE, OVAL, LINE, FILL, FILL_REGION,
+    EYEDROPPER, SELECT, MOVE, TEXT
 }
 
 @Serializable
@@ -22,7 +23,10 @@ data class DrawObject(
     val color: Int = 0xFF202124.toInt(),
     val strokeWidth: Float = 0.008f,
     val filled: Boolean = false,
-    val points: List<NormalizedPoint> = emptyList()
+    val points: List<NormalizedPoint> = emptyList(),
+    val text: String = "",
+    val textSize: Float = 0.045f,
+    val rasterPngBase64: String? = null
 )
 
 @Serializable
@@ -41,5 +45,5 @@ data class AnimationProject(
     val height: Int = 1280,
     val frames: List<AnimationFrame> = listOf(AnimationFrame()),
     val modifiedAt: Long = System.currentTimeMillis(),
-    val formatVersion: Int = 1
+    val formatVersion: Int = 2
 )
