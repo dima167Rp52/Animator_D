@@ -103,6 +103,18 @@ fun DrawingCanvas(
                                         (latestZoom * currentDistance / previousDistance).coerceIn(0.5f, 4f)
                                     )
                                 }
+                                val panX = ((a.position.x - a.previousPosition.x) +
+                                    (b.position.x - b.previousPosition.x)) / 2f
+                                val panY = ((a.position.y - a.previousPosition.y) +
+                                    (b.position.y - b.previousPosition.y)) / 2f
+                                if (panX != 0f || panY != 0f) {
+                                    latestOnPanChange(
+                                        Offset(
+                                            (latestPanOffset.x + panX).coerceIn(-size.width * 2f, size.width * 2f),
+                                            (latestPanOffset.y + panY).coerceIn(-size.height * 2f, size.height * 2f)
+                                        )
+                                    )
+                                }
                                 pressed.forEach { it.consume() }
                             }
                         }
