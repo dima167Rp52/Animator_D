@@ -23,8 +23,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -49,6 +48,7 @@ fun DrawingCanvas(
     panOffset: Offset,
     onZoomChange: (Float) -> Unit,
     onPanChange: (Offset) -> Unit,
+    onBeforeObjectsChanged: () -> Unit,
     onObjectsChanged: (List<DrawObject>) -> Unit,
     onSelectionChanged: (Set<String>) -> Unit,
     onColorPicked: (Int) -> Unit,
@@ -59,6 +59,7 @@ fun DrawingCanvas(
 
     val latestObjects by rememberUpdatedState(objects)
     val latestSelected by rememberUpdatedState(selectedIds)
+    val latestOnBeforeObjectsChanged by rememberUpdatedState(onBeforeObjectsChanged)
     val latestOnObjectsChanged by rememberUpdatedState(onObjectsChanged)
     val latestOnSelectionChanged by rememberUpdatedState(onSelectionChanged)
     val latestOnColorPicked by rememberUpdatedState(onColorPicked)
@@ -84,13 +85,6 @@ fun DrawingCanvas(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White)
-            .graphicsLayer {
-                scaleX = zoom
-                scaleY = zoom
-                translationX = panOffset.x
-                translationY = panOffset.y
-                transformOrigin = TransformOrigin.Center
-            }
             .pointerInput(enabled) {
                 if (enabled) {
                     awaitPointerEventScope {
@@ -128,10 +122,7 @@ fun DrawingCanvas(
             .pointerInput(tool, enabled) {
                 if (enabled) {
                     detectTapGestures { position ->
-                        val point = NormalizedPoint(
-                            (position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                            (position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        )
+                        val point = canvasPoint(position, size.width, size.height, latestZoom, latestPanOffset)
                         val target = latestObjects.lastOrNull {
                             it.tool != DrawingTool.FILL_REGION && contains(it, point)
                         }
@@ -142,7 +133,10 @@ fun DrawingCanvas(
                                     size.width.toInt().coerceAtLeast(1),
                                     size.height.toInt().coerceAtLeast(1)
                                 )
-                                if (fill != null) latestOnObjectsChanged(latestObjects + fill)
+                                if (fill != null) {
+                                    latestOnBeforeObjectsChanged()
+                                    latestOnObjectsChanged(latestObjects + fill)
+                                }
                             }
                             DrawingTool.EYEDROPPER -> target?.let { latestOnColorPicked(it.color) }
                             DrawingTool.SELECT, DrawingTool.MOVE -> {
@@ -160,10 +154,7 @@ fun DrawingCanvas(
                     var dragIds = emptySet<String>()
                     detectDragGestures(
                         onDragStart = { position ->
-                            start = NormalizedPoint(
-                                (position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                (position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            )
+                            start = canvasPoint(position, size.width, size.height, latestZoom, latestPanOffset)
                             val topObject = latestObjects.lastOrNull {
                                 it.tool != DrawingTool.FILL_REGION && contains(it, start)
                             }
@@ -176,6 +167,12 @@ fun DrawingCanvas(
                             }
                             if (tool == DrawingTool.MOVE && dragIds.isNotEmpty()) {
                                 latestOnSelectionChanged(dragIds)
+                            }
+                            if (tool == DrawingTool.BRUSH || tool == DrawingTool.ERASER ||
+                                tool == DrawingTool.RECTANGLE || tool == DrawingTool.OVAL ||
+                                tool == DrawingTool.LINE || (tool == DrawingTool.MOVE && dragIds.isNotEmpty())
+                            ) {
+                                latestOnBeforeObjectsChanged()
                             }
                             if (tool == DrawingTool.BRUSH || tool == DrawingTool.ERASER) {
                                 preview = DrawObject(
@@ -192,10 +189,7 @@ fun DrawingCanvas(
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            val current = NormalizedPoint(
-                                (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            )
+                            val current = canvasPoint(change.position, size.width, size.height, latestZoom, latestPanOffset)
                             when (tool) {
                                 DrawingTool.BRUSH, DrawingTool.ERASER -> {
                                     preview = preview?.let { old ->
@@ -213,8 +207,8 @@ fun DrawingCanvas(
                                     preview = shapeObject(tool, start, current, latestColor, latestBrushSize)
                                 }
                                 DrawingTool.MOVE -> {
-                                    val dx = dragAmount.x / size.width.coerceAtLeast(1)
-                                    val dy = dragAmount.y / size.height.coerceAtLeast(1)
+                                    val dx = dragAmount.x / size.width.coerceAtLeast(1) / latestZoom
+                                    val dy = dragAmount.y / size.height.coerceAtLeast(1) / latestZoom
                                     if (dragIds.isNotEmpty()) {
                                         latestOnObjectsChanged(latestObjects.map { obj ->
                                             if (obj.id in dragIds) moveObject(obj, dx, dy) else obj
@@ -240,29 +234,43 @@ fun DrawingCanvas(
                 }
             }
     ) {
-        drawRect(Color.White)
-        val all = latestObjects + listOfNotNull(preview)
-        all.forEach { obj ->
-            val raster = rasterImages[obj.id]
-            if (raster != null) {
-                drawImage(raster, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
-            } else {
-                drawObject(obj)
+        withTransform({
+            scale(zoom, zoom, pivot = Offset(size.width / 2f, size.height / 2f))
+            translate(panOffset.x, panOffset.y)
+        }) {
+            drawRect(Color.White)
+            val all = latestObjects + listOfNotNull(preview)
+            all.forEach { obj ->
+                val raster = rasterImages[obj.id]
+                if (raster != null) {
+                    drawImage(raster, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+                } else {
+                    drawObject(obj)
+                }
+            }
+            latestObjects.filter { it.id in latestSelected }.forEach { obj ->
+                val l = obj.left * size.width
+                val t = obj.top * size.height
+                val r = obj.right * size.width
+                val b = obj.bottom * size.height
+                drawRect(
+                    color = Color(0xFF4A70D8),
+                    topLeft = Offset(min(l, r), min(t, b)),
+                    size = androidx.compose.ui.geometry.Size(max(2f, abs(r - l)), max(2f, abs(b - t))),
+                    style = Stroke(width = 2.dp.toPx())
+                )
             }
         }
-        latestObjects.filter { it.id in latestSelected }.forEach { obj ->
-            val l = obj.left * size.width
-            val t = obj.top * size.height
-            val r = obj.right * size.width
-            val b = obj.bottom * size.height
-            drawRect(
-                color = Color(0xFF4A70D8),
-                topLeft = Offset(min(l, r), min(t, b)),
-                size = androidx.compose.ui.geometry.Size(max(2f, abs(r - l)), max(2f, abs(b - t))),
-                style = Stroke(width = 2.dp.toPx())
-            )
-        }
     }
+}
+
+private fun canvasPoint(position: Offset, width: Int, height: Int, zoom: Float, pan: Offset): NormalizedPoint {
+    val safeWidth = width.coerceAtLeast(1).toFloat()
+    val safeHeight = height.coerceAtLeast(1).toFloat()
+    val safeZoom = zoom.coerceAtLeast(0.01f)
+    val x = ((position.x - pan.x - safeWidth / 2f) / safeZoom + safeWidth / 2f) / safeWidth
+    val y = ((position.y - pan.y - safeHeight / 2f) / safeZoom + safeHeight / 2f) / safeHeight
+    return NormalizedPoint(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
 }
 
 private fun distance(a: Offset, b: Offset): Float {
