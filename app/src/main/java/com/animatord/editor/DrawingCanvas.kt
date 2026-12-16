@@ -152,8 +152,10 @@ fun DrawingCanvas(
                 if (enabled) {
                     var start = NormalizedPoint(0f, 0f)
                     var dragIds = emptySet<String>()
+                    var undoCheckpointSaved = false
                     detectDragGestures(
                         onDragStart = { position ->
+                            undoCheckpointSaved = false
                             start = canvasPoint(position, size.width, size.height, latestZoom, latestPanOffset)
                             val topObject = latestObjects.lastOrNull {
                                 it.tool != DrawingTool.FILL_REGION && contains(it, start)
@@ -167,12 +169,6 @@ fun DrawingCanvas(
                             }
                             if (tool == DrawingTool.MOVE && dragIds.isNotEmpty()) {
                                 latestOnSelectionChanged(dragIds)
-                            }
-                            if (tool == DrawingTool.BRUSH || tool == DrawingTool.ERASER ||
-                                tool == DrawingTool.RECTANGLE || tool == DrawingTool.OVAL ||
-                                tool == DrawingTool.LINE || (tool == DrawingTool.MOVE && dragIds.isNotEmpty())
-                            ) {
-                                latestOnBeforeObjectsChanged()
                             }
                             if (tool == DrawingTool.BRUSH || tool == DrawingTool.ERASER) {
                                 preview = DrawObject(
@@ -188,6 +184,14 @@ fun DrawingCanvas(
                             }
                         },
                         onDrag = { change, dragAmount ->
+                            if (!undoCheckpointSaved &&
+                                (tool == DrawingTool.BRUSH || tool == DrawingTool.ERASER ||
+                                    tool == DrawingTool.RECTANGLE || tool == DrawingTool.OVAL ||
+                                    tool == DrawingTool.LINE || (tool == DrawingTool.MOVE && dragIds.isNotEmpty()))
+                            ) {
+                                latestOnBeforeObjectsChanged()
+                                undoCheckpointSaved = true
+                            }
                             change.consume()
                             val current = canvasPoint(change.position, size.width, size.height, latestZoom, latestPanOffset)
                             when (tool) {
