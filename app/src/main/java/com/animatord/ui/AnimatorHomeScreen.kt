@@ -40,9 +40,6 @@ fun AnimatorHomeScreen() {
 
     LaunchedEffect(Unit) { refresh() }
     BackHandler(enabled = openedProject != null) {
-        openedProject?.let { project ->
-            scope.launch(Dispatchers.IO) { repository.save(project) }
-        }
         openedProject = null
         scope.launch { refresh() }
     }
