@@ -299,7 +299,7 @@ fun AnimationEditorScreen(
                 textInput = ""
                 showTextDialog = true
             },
-            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio((document.width.toFloat() / document.height.toFloat()).coerceIn(1f, 1.8f))
+            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio(document.width.toFloat() / document.height.toFloat())
         )
         Spacer(Modifier.height(10.dp))
 
