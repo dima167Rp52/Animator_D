@@ -9,7 +9,7 @@ android {
     namespace = "com.animatord"
     compileSdk = 35
 
-    defaultConfig {
+    buildFeatures {\n        compose = true\n    }\n\n    defaultConfig {
         applicationId = "com.animatord"
         minSdk = 26
         targetSdk = 35
