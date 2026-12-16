@@ -137,7 +137,7 @@ fun AnimationEditorScreen(
                 if (frames.size < 2) break
                 val fromIndex = playbackIndex.coerceIn(0, frames.lastIndex)
                 val toIndex = (fromIndex + 1) % frames.size
-                val duration = frames[toIndex].durationMs.coerceIn(80, 10_000)
+                val duration = frames[fromIndex].durationMs.coerceIn(100, 5_000)
                 val startTime = SystemClock.elapsedRealtime()
                 while (isPlaying) {
                     val elapsed = SystemClock.elapsedRealtime() - startTime
