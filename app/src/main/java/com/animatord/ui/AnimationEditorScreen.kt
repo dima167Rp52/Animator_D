@@ -52,6 +52,8 @@ fun AnimationEditorScreen(
     var playbackProgress by remember { mutableFloatStateOf(0f) }
     var isExporting by remember { mutableStateOf(false) }
     var showProjectExportDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameValue by remember { mutableStateOf(initialProject.name) }
 
     val currentFrame = document.frames.getOrNull(frameIndex) ?: document.frames.first()
     val palette = listOf(
