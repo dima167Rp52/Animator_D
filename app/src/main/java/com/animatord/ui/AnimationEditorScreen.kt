@@ -239,11 +239,10 @@ fun AnimationEditorScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFF5F7FC))
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 12.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(44.dp),
+            modifier = Modifier.fillMaxWidth().height(54.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -321,188 +320,195 @@ fun AnimationEditorScreen(
                 textInput = ""
                 showTextDialog = true
             },
-            modifier = Modifier.fillMaxWidth().aspectRatio(document.width.toFloat() / document.height.toFloat())
+            modifier = Modifier.fillMaxWidth().weight(1f)
         )
         Spacer(Modifier.height(10.dp))
 
-        Text("Инструменты", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(vertical = 6.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 280.dp)
+                .verticalScroll(rememberScrollState())
         ) {
-            val tools = listOf(
-                DrawingTool.BRUSH to "Кисть",
-                DrawingTool.ERASER to "Ластик",
-                DrawingTool.RECTANGLE to "Квадрат",
-                DrawingTool.OVAL to "Овал",
-                DrawingTool.LINE to "Линия",
-                DrawingTool.FILL to "Заливка",
-                DrawingTool.EYEDROPPER to "Пипетка",
-                DrawingTool.SELECT to "Выбор",
-                DrawingTool.MOVE to "Двигать",
-                DrawingTool.TEXT to "Текст"
-            )
-            itemsIndexed(tools) { _, entry ->
-                FilterChip(
-                    selected = activeTool == entry.first,
+            Text("Инструменты", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(vertical = 6.dp)
+            ) {
+                val tools = listOf(
+                    DrawingTool.BRUSH to "Кисть",
+                    DrawingTool.ERASER to "Ластик",
+                    DrawingTool.RECTANGLE to "Квадрат",
+                    DrawingTool.OVAL to "Овал",
+                    DrawingTool.LINE to "Линия",
+                    DrawingTool.FILL to "Заливка",
+                    DrawingTool.EYEDROPPER to "Пипетка",
+                    DrawingTool.SELECT to "Выбор",
+                    DrawingTool.MOVE to "Двигать",
+                    DrawingTool.TEXT to "Текст"
+                )
+                itemsIndexed(tools) { _, entry ->
+                    FilterChip(
+                        selected = activeTool == entry.first,
+                        onClick = {
+                            activeTool = entry.first
+                            if (entry.first != DrawingTool.MOVE && entry.first != DrawingTool.SELECT) {
+                                selectedIds = emptySet()
+                            }
+                        },
+                        label = { Text(entry.second) }
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Цвет", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    palette.forEach { swatch ->
+                        Surface(
+                            modifier = Modifier.size(24.dp),
+                            shape = RoundedCornerShape(50),
+                            color = Color(swatch),
+                            border = BorderStroke(
+                                if (selectedColor == swatch) 3.dp else 1.dp,
+                                if (selectedColor == swatch) MaterialTheme.colorScheme.primary else Color(0xFFCCD2DE)
+                            ),
+                            onClick = { selectedColor = swatch }
+                        ) {}
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                OutlinedButton(onClick = { showColorPicker = true }) { Text("RGB") }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Размер кисти", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = brushSize,
+                    onValueChange = { brushSize = it },
+                    valueRange = 0.002f..0.05f,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                )
+                Text("${(brushSize * 1000).toInt()}", style = MaterialTheme.typography.labelSmall)
+            }
+
+            HorizontalDivider(color = Color(0xFFDDE2EC))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Кадры", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = {
+                    val copyFrame = currentFrame.copy(id = java.util.UUID.randomUUID().toString())
+                    changeDocument(document.copy(frames = document.frames + copyFrame))
+                    frameIndex = document.frames.size
+                    selectedIds = emptySet()
+                }) { Text("+ Кадр") }
+                TextButton(onClick = {
+                    val copyFrame = currentFrame.copy(id = java.util.UUID.randomUUID().toString())
+                    val updated = document.frames.toMutableList().apply { add(frameIndex + 1, copyFrame) }
+                    changeDocument(document.copy(frames = updated))
+                    frameIndex += 1
+                    selectedIds = emptySet()
+                }) { Text("Дублировать") }
+                TextButton(
+                    enabled = document.frames.size > 1,
                     onClick = {
-                        activeTool = entry.first
-                        if (entry.first != DrawingTool.MOVE && entry.first != DrawingTool.SELECT) {
+                        val updated = document.frames.toMutableList().apply { removeAt(frameIndex) }
+                        changeDocument(document.copy(frames = updated))
+                        frameIndex = frameIndex.coerceAtMost(updated.lastIndex)
+                        selectedIds = emptySet()
+                    }
+                ) { Text("Удалить") }
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 6.dp)
+            ) {
+                itemsIndexed(document.frames) { index, frame ->
+                    Surface(
+                        onClick = {
+                            isPlaying = false
+                            frameIndex = index
                             selectedIds = emptySet()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (frameIndex == index) Color(0xFFDDE6FF) else Color.White,
+                        border = BorderStroke(
+                            if (frameIndex == index) 2.dp else 1.dp,
+                            if (frameIndex == index) MaterialTheme.colorScheme.primary else Color(0xFFE0E4EC)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.width(68.dp).padding(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("${index + 1}", fontWeight = FontWeight.Bold)
+                            Text("${frame.objects.size} слоёв", style = MaterialTheme.typography.labelSmall)
                         }
-                    },
-                    label = { Text(entry.second) }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = Color(0xFFDDE2EC))
+            Text("Время кадра", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = durationInput,
+                    onValueChange = ::saveDurationFromInput,
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Число") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+                Box {
+                    OutlinedButton(onClick = { showDurationUnits = true }) {
+                        Text(durationUnit)
+                    }
+                    DropdownMenu(
+                        expanded = showDurationUnits,
+                        onDismissRequest = { showDurationUnits = false }
+                    ) {
+                        durationUnits.forEach { (label, factor) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    durationUnit = label
+                                    durationInput = formatDuration(currentFrame.durationMs, factor)
+                                    showDurationUnits = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                "Итого: ${currentFrame.durationMs} мс · ${formatDuration(currentFrame.durationMs, 1_000)} сек",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Плавное движение из предыдущего кадра", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                Switch(
+                    checked = currentFrame.smoothMotion,
+                    onCheckedChange = { updateCurrentFrame(currentFrame.copy(smoothMotion = it)) }
                 )
             }
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Цвет", style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.width(8.dp))
-            Row(
-                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                palette.forEach { swatch ->
-                    Surface(
-                        modifier = Modifier.size(24.dp),
-                        shape = RoundedCornerShape(50),
-                        color = Color(swatch),
-                        border = BorderStroke(
-                            if (selectedColor == swatch) 3.dp else 1.dp,
-                            if (selectedColor == swatch) MaterialTheme.colorScheme.primary else Color(0xFFCCD2DE)
-                        ),
-                        onClick = { selectedColor = swatch }
-                    ) {}
-                }
-            }
-            Spacer(Modifier.width(6.dp))
-            OutlinedButton(onClick = { showColorPicker = true }) { Text("RGB") }
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Размер кисти", style = MaterialTheme.typography.labelMedium)
-            Slider(
-                value = brushSize,
-                onValueChange = { brushSize = it },
-                valueRange = 0.002f..0.05f,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-            )
-            Text("${(brushSize * 1000).toInt()}", style = MaterialTheme.typography.labelSmall)
-        }
-
-        HorizontalDivider(color = Color(0xFFDDE2EC))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Кадры", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = {
-                val copyFrame = currentFrame.copy(id = java.util.UUID.randomUUID().toString())
-                changeDocument(document.copy(frames = document.frames + copyFrame))
-                frameIndex = document.frames.size
-                selectedIds = emptySet()
-            }) { Text("+ Кадр") }
-            TextButton(onClick = {
-                val copyFrame = currentFrame.copy(id = java.util.UUID.randomUUID().toString())
-                val updated = document.frames.toMutableList().apply { add(frameIndex + 1, copyFrame) }
-                changeDocument(document.copy(frames = updated))
-                frameIndex += 1
-                selectedIds = emptySet()
-            }) { Text("Дублировать") }
-            TextButton(
-                enabled = document.frames.size > 1,
-                onClick = {
-                    val updated = document.frames.toMutableList().apply { removeAt(frameIndex) }
-                    changeDocument(document.copy(frames = updated))
-                    frameIndex = frameIndex.coerceAtMost(updated.lastIndex)
-                    selectedIds = emptySet()
-                }
-            ) { Text("Удалить") }
-        }
-
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 6.dp)
-        ) {
-            itemsIndexed(document.frames) { index, frame ->
-                Surface(
-                    onClick = {
-                        isPlaying = false
-                        frameIndex = index
-                        selectedIds = emptySet()
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (frameIndex == index) Color(0xFFDDE6FF) else Color.White,
-                    border = BorderStroke(
-                        if (frameIndex == index) 2.dp else 1.dp,
-                        if (frameIndex == index) MaterialTheme.colorScheme.primary else Color(0xFFE0E4EC)
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.width(68.dp).padding(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("${index + 1}", fontWeight = FontWeight.Bold)
-                        Text("${frame.objects.size} слоёв", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-        }
-
-        HorizontalDivider(color = Color(0xFFDDE2EC))
-        Text("Время кадра", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = durationInput,
-                onValueChange = ::saveDurationFromInput,
-                modifier = Modifier.weight(1f),
-                label = { Text("Число") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-            )
-            Box {
-                OutlinedButton(onClick = { showDurationUnits = true }) {
-                    Text(durationUnit)
-                }
-                DropdownMenu(
-                    expanded = showDurationUnits,
-                    onDismissRequest = { showDurationUnits = false }
-                ) {
-                    durationUnits.forEach { (label, factor) ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                durationUnit = label
-                                durationInput = formatDuration(currentFrame.durationMs, factor)
-                                showDurationUnits = false
-                            }
-                        )
-                    }
-                }
-            }
-        }
-        Text(
-            "Итого: ${currentFrame.durationMs} мс · ${formatDuration(currentFrame.durationMs, 1_000)} сек",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Плавное движение из предыдущего кадра", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            Switch(
-                checked = currentFrame.smoothMotion,
-                onCheckedChange = { updateCurrentFrame(currentFrame.copy(smoothMotion = it)) }
-            )
-        }
-        Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
+}
     }
 
     if (showColorPicker) {
