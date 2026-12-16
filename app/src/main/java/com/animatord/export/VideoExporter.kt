@@ -41,39 +41,42 @@ object VideoExporter {
                 setInteger(MediaFormat.KEY_FRAME_RATE, 30)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
-            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            inputSurface = encoder.createInputSurface()
-            muxer = MediaMuxer(descriptor.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            encoder.start()
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            encoder = codec
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surface = codec.createInputSurface()
+            inputSurface = surface
+            val outputMuxer = MediaMuxer(descriptor.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = outputMuxer
+            codec.start()
 
             project.frames.forEach { frame ->
                 val repeats = (frame.durationMs.coerceIn(80, 10_000) / 33.33f).toInt().coerceAtLeast(1)
                 repeat(repeats) {
-                    val canvas = inputSurface.lockCanvas(null)
+                    val canvas = surface.lockCanvas(null)
                     try {
                         drawFrame(canvas, frame, width, height)
                     } finally {
-                        inputSurface.unlockCanvasAndPost(canvas)
+                        surface.unlockCanvasAndPost(canvas)
                     }
                     SystemClock.sleep(33)
-                    val result = drainEncoder(encoder, muxer, bufferInfo, false, muxerStarted, trackIndex)
+                    val result = drainEncoder(codec, outputMuxer, bufferInfo, false, muxerStarted, trackIndex)
                     muxerStarted = result.first
                     trackIndex = result.second
                 }
             }
 
-            encoder.signalEndOfInputStream()
+            codec.signalEndOfInputStream()
             var finished = false
             var attempts = 0
-            while (!finished && attempts < 1000) {
-                val result = drainEncoder(encoder, muxer, bufferInfo, true, muxerStarted, trackIndex)
+            while (!finished && attempts < 500) {
+                val result = drainEncoder(codec, outputMuxer, bufferInfo, true, muxerStarted, trackIndex)
                 muxerStarted = result.first
                 trackIndex = result.second
                 finished = result.third
                 attempts++
             }
-            check(muxerStarted) { "Видео не удалось закодировать" }
+            check(finished && muxerStarted) { "Не удалось завершить кодирование видео" }
         } finally {
             runCatching { encoder?.stop() }
             runCatching { encoder?.release() }
@@ -97,7 +100,7 @@ object VideoExporter {
         var finished = false
         var attempts = 0
 
-        while (attempts < if (endOfStream) 100 else 10) {
+        while (attempts < if (endOfStream) 500 else 20) {
             attempts++
             when (val index = encoder.dequeueOutputBuffer(info, 10_000)) {
                 MediaCodec.INFO_TRY_AGAIN_LATER -> {
@@ -111,17 +114,13 @@ object VideoExporter {
                 }
                 else -> if (index >= 0) {
                     val encodedData: ByteBuffer? = encoder.getOutputBuffer(index)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
-                        info.size = 0
-                    }
+                    if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
                     if (info.size > 0 && started && encodedData != null) {
                         encodedData.position(info.offset)
                         encodedData.limit(info.offset + info.size)
                         muxer.writeSampleData(track, encodedData, info)
                     }
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
-                        finished = true
-                    }
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) finished = true
                     encoder.releaseOutputBuffer(index, false)
                     if (finished) return Triple(started, track, true)
                 }
@@ -153,7 +152,8 @@ object VideoExporter {
                 if (obj.points.isEmpty()) return
                 if (obj.points.size == 1) {
                     val point = obj.points.first()
-                    canvas.drawCircle(point.x * width, point.y * height, paint.strokeWidth / 2f, paint.apply { style = Paint.Style.FILL })
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(point.x * width, point.y * height, paint.strokeWidth / 2f, paint)
                 } else {
                     val path = Path().apply {
                         moveTo(obj.points.first().x * width, obj.points.first().y * height)
