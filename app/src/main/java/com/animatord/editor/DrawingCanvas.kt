@@ -45,9 +45,6 @@ fun DrawingCanvas(
     brushSize: Float,
     enabled: Boolean,
     zoom: Float,
-    panOffset: Offset,
-    onZoomChange: (Float) -> Unit,
-    onPanChange: (Offset) -> Unit,
     onBeforeObjectsChanged: () -> Unit,
     onObjectsChanged: (List<DrawObject>) -> Unit,
     onSelectionChanged: (Set<String>) -> Unit,
@@ -67,9 +64,6 @@ fun DrawingCanvas(
     val latestColor by rememberUpdatedState(color)
     val latestBrushSize by rememberUpdatedState(brushSize)
     val latestZoom by rememberUpdatedState(zoom)
-    val latestPanOffset by rememberUpdatedState(panOffset)
-    val latestOnZoomChange by rememberUpdatedState(onZoomChange)
-    val latestOnPanChange by rememberUpdatedState(onPanChange)
 
     val rasterImages = remember(objects) {
         objects.mapNotNull { obj ->
@@ -85,44 +79,10 @@ fun DrawingCanvas(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White)
-            .pointerInput(enabled) {
-                if (enabled) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pressed = event.changes.filter { it.pressed }
-                            if (pressed.size >= 2) {
-                                val a = pressed[0]
-                                val b = pressed[1]
-                                val previousDistance = distance(a.previousPosition, b.previousPosition)
-                                val currentDistance = distance(a.position, b.position)
-                                if (previousDistance > 1f && currentDistance > 1f) {
-                                    latestOnZoomChange(
-                                        (latestZoom * currentDistance / previousDistance).coerceIn(0.5f, 4f)
-                                    )
-                                }
-                                val panX = ((a.position.x - a.previousPosition.x) +
-                                    (b.position.x - b.previousPosition.x)) / 2f
-                                val panY = ((a.position.y - a.previousPosition.y) +
-                                    (b.position.y - b.previousPosition.y)) / 2f
-                                if (panX != 0f || panY != 0f) {
-                                    latestOnPanChange(
-                                        Offset(
-                                            (latestPanOffset.x + panX).coerceIn(-size.width * 2f, size.width * 2f),
-                                            (latestPanOffset.y + panY).coerceIn(-size.height * 2f, size.height * 2f)
-                                        )
-                                    )
-                                }
-                                pressed.forEach { it.consume() }
-                            }
-                        }
-                    }
-                }
-            }
             .pointerInput(tool, enabled) {
                 if (enabled) {
                     detectTapGestures { position ->
-                        val point = canvasPoint(position, size.width, size.height, latestZoom, latestPanOffset)
+                        val point = canvasPoint(position, size.width, size.height, latestZoom)
                         val target = latestObjects.lastOrNull {
                             it.tool != DrawingTool.FILL_REGION && contains(it, point)
                         }
@@ -156,7 +116,7 @@ fun DrawingCanvas(
                     detectDragGestures(
                         onDragStart = { position ->
                             undoCheckpointSaved = false
-                            start = canvasPoint(position, size.width, size.height, latestZoom, latestPanOffset)
+                            start = canvasPoint(position, size.width, size.height, latestZoom)
                             val topObject = latestObjects.lastOrNull {
                                 it.tool != DrawingTool.FILL_REGION && contains(it, start)
                             }
@@ -193,7 +153,7 @@ fun DrawingCanvas(
                                 undoCheckpointSaved = true
                             }
                             change.consume()
-                            val current = canvasPoint(change.position, size.width, size.height, latestZoom, latestPanOffset)
+                            val current = canvasPoint(change.position, size.width, size.height, latestZoom)
                             when (tool) {
                                 DrawingTool.BRUSH, DrawingTool.ERASER -> {
                                     preview = preview?.let { old ->
@@ -239,7 +199,6 @@ fun DrawingCanvas(
             }
     ) {
         withTransform({
-            translate(panOffset.x, panOffset.y)
             scale(zoom, zoom, pivot = Offset(size.width / 2f, size.height / 2f))
         }) {
             drawRect(Color.White)
@@ -268,12 +227,12 @@ fun DrawingCanvas(
     }
 }
 
-private fun canvasPoint(position: Offset, width: Int, height: Int, zoom: Float, pan: Offset): NormalizedPoint {
+private fun canvasPoint(position: Offset, width: Int, height: Int, zoom: Float): NormalizedPoint {
     val safeWidth = width.coerceAtLeast(1).toFloat()
     val safeHeight = height.coerceAtLeast(1).toFloat()
     val safeZoom = zoom.coerceAtLeast(0.01f)
-    val x = ((position.x - pan.x - safeWidth / 2f) / safeZoom + safeWidth / 2f) / safeWidth
-    val y = ((position.y - pan.y - safeHeight / 2f) / safeZoom + safeHeight / 2f) / safeHeight
+    val x = ((position.x - safeWidth / 2f) / safeZoom + safeWidth / 2f) / safeWidth
+    val y = ((position.y - safeHeight / 2f) / safeZoom + safeHeight / 2f) / safeHeight
     return NormalizedPoint(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
 }
 
