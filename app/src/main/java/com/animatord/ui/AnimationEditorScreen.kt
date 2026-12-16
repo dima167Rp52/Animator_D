@@ -1,9 +1,11 @@
 package com.animatord.ui
 
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -11,6 +13,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,12 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.animatord.animation.interpolateObjects
 import com.animatord.data.AnimationFrame
 import com.animatord.data.AnimationProject
 import com.animatord.data.DrawObject
 import com.animatord.data.DrawingTool
+import com.animatord.data.NormalizedPoint
 import com.animatord.data.ProjectRepository
 import com.animatord.editor.DrawingCanvas
 import com.animatord.export.VideoExporter
@@ -31,7 +37,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.os.SystemClock
+import kotlin.math.roundToInt
+
+private val durationUnits = listOf(
+    "мс" to 1L,
+    "сек" to 1_000L,
+    "мин" to 60_000L,
+    "ч" to 3_600_000L
+)
+
+private fun formatDuration(ms: Int, factor: Long): String {
+    val value = ms.toDouble() / factor.toDouble()
+    return if (value % 1.0 == 0.0) value.toLong().toString()
+    else String.format(java.util.Locale.US, "%.3f", value).trimEnd('0').trimEnd('.')
+}
 
 @Composable
 fun AnimationEditorScreen(
@@ -55,8 +74,17 @@ fun AnimationEditorScreen(
     var showProjectExportDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf(initialProject.name) }
+    var showColorPicker by remember { mutableStateOf(false) }
+    var showTextDialog by remember { mutableStateOf(false) }
+    var textInput by remember { mutableStateOf("") }
+    var textPosition by remember { mutableStateOf(NormalizedPoint(0.5f, 0.5f)) }
+    var durationUnit by remember { mutableStateOf("мс") }
+    var durationInput by remember { mutableStateOf(initialProject.frames.firstOrNull()?.durationMs?.toString() ?: "500") }
+    var showDurationUnits by remember { mutableStateOf(false) }
+    var canvasZoom by remember { mutableFloatStateOf(1f) }
 
     val currentFrame = document.frames.getOrNull(frameIndex) ?: document.frames.first()
+    val selectedDurationFactor = durationUnits.first { it.first == durationUnit }.second
     val palette = listOf(
         0xFF202124.toInt(), 0xFFE53935.toInt(), 0xFFFF8A00.toInt(),
         0xFFFFD600.toInt(), 0xFF43A047.toInt(), 0xFF00A6A6.toInt(),
@@ -65,7 +93,7 @@ fun AnimationEditorScreen(
     )
 
     fun changeDocument(updated: AnimationProject) {
-        document = updated.copy(modifiedAt = System.currentTimeMillis())
+        document = updated.copy(modifiedAt = System.currentTimeMillis(), formatVersion = 2)
     }
 
     fun updateCurrentFrame(updated: AnimationFrame) {
@@ -78,6 +106,13 @@ fun AnimationEditorScreen(
 
     fun changeObjects(objects: List<DrawObject>) {
         updateCurrentFrame(currentFrame.copy(objects = objects))
+    }
+
+    fun saveDurationFromInput(value: String) {
+        durationInput = value
+        val parsed = value.replace(',', '.').toDoubleOrNull() ?: return
+        val millis = (parsed * selectedDurationFactor).roundToInt().coerceIn(50, 86_400_000)
+        updateCurrentFrame(currentFrame.copy(durationMs = millis))
     }
 
     val videoLauncher = rememberLauncherForActivityResult(
@@ -136,6 +171,11 @@ fun AnimationEditorScreen(
         }
     }
 
+    LaunchedEffect(frameIndex) {
+        val frame = latestDocument.frames.getOrNull(frameIndex) ?: return@LaunchedEffect
+        durationInput = formatDuration(frame.durationMs, selectedDurationFactor)
+    }
+
     LaunchedEffect(isPlaying, document.frames.size) {
         if (isPlaying && document.frames.size > 1) {
             playbackIndex = frameIndex.coerceIn(0, document.frames.lastIndex)
@@ -145,7 +185,7 @@ fun AnimationEditorScreen(
                 if (frames.size < 2) break
                 val fromIndex = playbackIndex.coerceIn(0, frames.lastIndex)
                 val toIndex = (fromIndex + 1) % frames.size
-                val duration = frames[fromIndex].durationMs.coerceIn(100, 5_000)
+                val duration = frames[fromIndex].durationMs.coerceIn(50, 86_400_000)
                 val startTime = SystemClock.elapsedRealtime()
                 while (isPlaying) {
                     val elapsed = SystemClock.elapsedRealtime() - startTime
@@ -173,7 +213,11 @@ fun AnimationEditorScreen(
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(Color(0xFFF5F7FC)).padding(horizontal = 12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF5F7FC))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -190,9 +234,7 @@ fun AnimationEditorScreen(
                     showRenameDialog = true
                 },
                 modifier = Modifier.weight(1f)
-            ) {
-                Text(document.name, maxLines = 1, fontWeight = FontWeight.SemiBold)
-            }
+            ) { Text(document.name, maxLines = 1, fontWeight = FontWeight.SemiBold) }
             TextButton(onClick = { showProjectExportDialog = true }) { Text("Экспорт") }
         }
 
@@ -214,7 +256,7 @@ fun AnimationEditorScreen(
             OutlinedButton(
                 onClick = { projectLauncher.launch("${document.name}.animd") },
                 modifier = Modifier.weight(1f)
-            ) { Text("Файл проекта") }
+            ) { Text("Проект") }
             OutlinedButton(
                 onClick = { videoLauncher.launch("${document.name}.mp4") },
                 enabled = !isExporting,
@@ -223,6 +265,19 @@ fun AnimationEditorScreen(
         }
 
         Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End
+        ) {
+            Text("Масштаб холста", style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = { canvasZoom = (canvasZoom / 1.2f).coerceAtLeast(0.5f) }) { Text("−") }
+            Text("${(canvasZoom * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+            TextButton(onClick = { canvasZoom = (canvasZoom * 1.2f).coerceAtMost(4f) }) { Text("+") }
+            TextButton(onClick = { canvasZoom = 1f }) { Text("Сброс") }
+        }
+
         DrawingCanvas(
             objects = previewObjects,
             selectedIds = if (isPlaying) emptySet() else selectedIds,
@@ -230,10 +285,17 @@ fun AnimationEditorScreen(
             color = selectedColor,
             brushSize = brushSize,
             enabled = !isPlaying,
+            zoom = canvasZoom,
+            onZoomChange = { canvasZoom = it },
             onObjectsChanged = ::changeObjects,
             onSelectionChanged = { selectedIds = it },
             onColorPicked = { selectedColor = it },
-            modifier = Modifier.fillMaxWidth().weight(1f)
+            onTextRequested = { point ->
+                textPosition = point
+                textInput = ""
+                showTextDialog = true
+            },
+            modifier = Modifier.fillMaxWidth().aspectRatio(document.width.toFloat() / document.height.toFloat())
         )
         Spacer(Modifier.height(10.dp))
 
@@ -251,7 +313,8 @@ fun AnimationEditorScreen(
                 DrawingTool.FILL to "Заливка",
                 DrawingTool.EYEDROPPER to "Пипетка",
                 DrawingTool.SELECT to "Выбор",
-                DrawingTool.MOVE to "Двигать"
+                DrawingTool.MOVE to "Двигать",
+                DrawingTool.TEXT to "Текст"
             )
             itemsIndexed(tools) { _, entry ->
                 FilterChip(
@@ -279,7 +342,7 @@ fun AnimationEditorScreen(
                         modifier = Modifier.size(27.dp),
                         shape = RoundedCornerShape(50),
                         color = Color(swatch),
-                        border = androidx.compose.foundation.BorderStroke(
+                        border = BorderStroke(
                             if (selectedColor == swatch) 3.dp else 1.dp,
                             if (selectedColor == swatch) MaterialTheme.colorScheme.primary else Color(0xFFCCD2DE)
                         ),
@@ -287,9 +350,12 @@ fun AnimationEditorScreen(
                     ) {}
                 }
             }
+            Spacer(Modifier.width(6.dp))
+            OutlinedButton(onClick = { showColorPicker = true }) { Text("RGB") }
         }
+
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Размер", style = MaterialTheme.typography.labelMedium)
+            Text("Размер кисти", style = MaterialTheme.typography.labelMedium)
             Slider(
                 value = brushSize,
                 onValueChange = { brushSize = it },
@@ -312,15 +378,13 @@ fun AnimationEditorScreen(
                 frameIndex = document.frames.size
                 selectedIds = emptySet()
             }) { Text("+ Кадр") }
-            TextButton(
-                onClick = {
-                    val copyFrame = currentFrame.copy(id = java.util.UUID.randomUUID().toString())
-                    val updated = document.frames.toMutableList().apply { add(frameIndex + 1, copyFrame) }
-                    changeDocument(document.copy(frames = updated))
-                    frameIndex += 1
-                    selectedIds = emptySet()
-                }
-            ) { Text("Дублировать") }
+            TextButton(onClick = {
+                val copyFrame = currentFrame.copy(id = java.util.UUID.randomUUID().toString())
+                val updated = document.frames.toMutableList().apply { add(frameIndex + 1, copyFrame) }
+                changeDocument(document.copy(frames = updated))
+                frameIndex += 1
+                selectedIds = emptySet()
+            }) { Text("Дублировать") }
             TextButton(
                 enabled = document.frames.size > 1,
                 onClick = {
@@ -345,7 +409,7 @@ fun AnimationEditorScreen(
                     },
                     shape = RoundedCornerShape(10.dp),
                     color = if (frameIndex == index) Color(0xFFDDE6FF) else Color.White,
-                    border = androidx.compose.foundation.BorderStroke(
+                    border = BorderStroke(
                         if (frameIndex == index) 2.dp else 1.dp,
                         if (frameIndex == index) MaterialTheme.colorScheme.primary else Color(0xFFE0E4EC)
                     )
@@ -355,24 +419,53 @@ fun AnimationEditorScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text("${index + 1}", fontWeight = FontWeight.Bold)
-                        Text("${frame.objects.size} объектов", style = MaterialTheme.typography.labelSmall)
+                        Text("${frame.objects.size} слоёв", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Длительность", style = MaterialTheme.typography.labelMedium)
-            Slider(
-                value = currentFrame.durationMs.toFloat(),
-                onValueChange = {
-                    updateCurrentFrame(currentFrame.copy(durationMs = it.toInt().coerceIn(100, 5000)))
-                },
-                valueRange = 100f..5000f,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+        HorizontalDivider(color = Color(0xFFDDE2EC))
+        Text("Время кадра", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = durationInput,
+                onValueChange = ::saveDurationFromInput,
+                modifier = Modifier.weight(1f),
+                label = { Text("Число") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
             )
-            Text("${currentFrame.durationMs} мс", style = MaterialTheme.typography.labelSmall)
+            Box {
+                OutlinedButton(onClick = { showDurationUnits = true }) {
+                    Text(durationUnit)
+                }
+                DropdownMenu(
+                    expanded = showDurationUnits,
+                    onDismissRequest = { showDurationUnits = false }
+                ) {
+                    durationUnits.forEach { (label, factor) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                durationUnit = label
+                                durationInput = formatDuration(currentFrame.durationMs, factor)
+                                showDurationUnits = false
+                            }
+                        )
+                    }
+                }
+            }
         }
+        Text(
+            "Итого: ${currentFrame.durationMs} мс · ${formatDuration(currentFrame.durationMs, 1_000)} сек",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -383,6 +476,53 @@ fun AnimationEditorScreen(
                 onCheckedChange = { updateCurrentFrame(currentFrame.copy(smoothMotion = it)) }
             )
         }
+        Spacer(Modifier.height(18.dp))
+    }
+
+    if (showColorPicker) {
+        ColorPickerDialog(
+            initialColor = selectedColor,
+            onDismiss = { showColorPicker = false },
+            onApply = { selectedColor = it }
+        )
+    }
+
+    if (showTextDialog) {
+        AlertDialog(
+            onDismissRequest = { showTextDialog = false },
+            title = { Text("Добавить текст") },
+            text = {
+                OutlinedTextField(
+                    value = textInput,
+                    onValueChange = { textInput = it },
+                    label = { Text("Текст") },
+                    placeholder = { Text("Напиши что-нибудь…") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val value = textInput.trim()
+                    if (value.isNotEmpty()) {
+                        val textSize = 0.045f
+                        val width = (value.length * textSize * 0.58f).coerceAtMost(1f - textPosition.x)
+                        changeObjects(currentFrame.objects + DrawObject(
+                            tool = DrawingTool.TEXT,
+                            left = textPosition.x,
+                            top = textPosition.y,
+                            right = textPosition.x + width,
+                            bottom = (textPosition.y + textSize * 1.4f).coerceAtMost(1f),
+                            color = selectedColor,
+                            text = value,
+                            textSize = textSize
+                        ))
+                    }
+                    showTextDialog = false
+                }) { Text("Добавить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTextDialog = false }) { Text("Отмена") }
+            }
+        )
     }
 
     if (showRenameDialog) {
