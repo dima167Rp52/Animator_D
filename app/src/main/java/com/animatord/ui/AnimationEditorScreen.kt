@@ -219,10 +219,10 @@ fun AnimationEditorScreen(
             .fillMaxSize()
             .background(Color(0xFFF5F7FC))
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 8.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(54.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -266,7 +266,7 @@ fun AnimationEditorScreen(
             ) { Text(if (isExporting) "Экспорт…" else "MP4") }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(5.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -299,7 +299,7 @@ fun AnimationEditorScreen(
                 textInput = ""
                 showTextDialog = true
             },
-            modifier = Modifier.fillMaxWidth().aspectRatio(document.width.toFloat() / document.height.toFloat())
+            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio((document.width.toFloat() / document.height.toFloat()).coerceIn(1f, 1.8f))
         )
         Spacer(Modifier.height(10.dp))
 
@@ -343,7 +343,7 @@ fun AnimationEditorScreen(
             ) {
                 palette.forEach { swatch ->
                     Surface(
-                        modifier = Modifier.size(27.dp),
+                        modifier = Modifier.size(24.dp),
                         shape = RoundedCornerShape(50),
                         color = Color(swatch),
                         border = BorderStroke(
@@ -480,7 +480,7 @@ fun AnimationEditorScreen(
                 onCheckedChange = { updateCurrentFrame(currentFrame.copy(smoothMotion = it)) }
             )
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(8.dp))
     }
 
     if (showColorPicker) {
