@@ -74,7 +74,6 @@ fun AnimationEditorScreen(
     var playbackIndex by remember { mutableIntStateOf(0) }
     var playbackProgress by remember { mutableFloatStateOf(0f) }
     var isExporting by remember { mutableStateOf(false) }
-    var showProjectExportDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf(initialProject.name) }
     var showColorPicker by remember { mutableStateOf(false) }
@@ -261,7 +260,12 @@ fun AnimationEditorScreen(
                 },
                 modifier = Modifier.weight(1f)
             ) { Text(document.name, maxLines = 1, fontWeight = FontWeight.SemiBold) }
-            TextButton(onClick = { showProjectExportDialog = true }) { Text("Экспорт") }
+            Button(
+                onClick = { videoLauncher.launch("${document.name}.mp4") },
+                enabled = !isExporting
+            ) {
+                Text(if (isExporting) "Экспорт…" else "Экспорт MP4")
+            }
         }
 
         Row(
@@ -283,11 +287,6 @@ fun AnimationEditorScreen(
                 onClick = { projectLauncher.launch("${document.name}.animd") },
                 modifier = Modifier.weight(1f)
             ) { Text("Проект") }
-            OutlinedButton(
-                onClick = { videoLauncher.launch("${document.name}.mp4") },
-                enabled = !isExporting,
-                modifier = Modifier.weight(1f)
-            ) { Text(if (isExporting) "Экспорт…" else "MP4") }
         }
 
         Spacer(Modifier.height(5.dp))
@@ -305,7 +304,6 @@ fun AnimationEditorScreen(
             TextButton(onClick = { canvasZoom = (canvasZoom / 1.2f).coerceAtLeast(0.5f) }) { Text("−") }
             Text("${(canvasZoom * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
             TextButton(onClick = { canvasZoom = (canvasZoom * 1.2f).coerceAtMost(4f) }) { Text("+") }
-            TextButton(onClick = { canvasZoom = 1f; canvasPan = Offset.Zero }) { Text("Сброс") }
         }
 
         DrawingCanvas(
@@ -328,7 +326,7 @@ fun AnimationEditorScreen(
                 textInput = ""
                 showTextDialog = true
             },
-            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio(document.width.toFloat() / document.height.toFloat())
+            modifier = Modifier.fillMaxWidth().aspectRatio(document.width.toFloat() / document.height.toFloat())
         )
         Spacer(Modifier.height(10.dp))
 
@@ -584,20 +582,4 @@ fun AnimationEditorScreen(
         )
     }
 
-    if (showProjectExportDialog) {
-        AlertDialog(
-            onDismissRequest = { showProjectExportDialog = false },
-            title = { Text("Экспорт анимации") },
-            text = { Text("Выбери MP4 для видео или «Файл проекта» для сохранения редактируемой копии.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showProjectExportDialog = false
-                    videoLauncher.launch("${document.name}.mp4")
-                }) { Text("Видео MP4") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showProjectExportDialog = false }) { Text("Закрыть") }
-            }
-        )
-    }
 }
