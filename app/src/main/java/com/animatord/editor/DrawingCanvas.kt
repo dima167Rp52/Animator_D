@@ -1,26 +1,43 @@
 package com.animatord.editor
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Paint as AndroidPaint
+import android.graphics.RectF
+import android.util.Base64
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.*
+import androidx.compose.ui.input.pointer.awaitPointerEvent
+import androidx.compose.ui.input.pointer.awaitPointerEventScope
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.animatord.data.DrawObject
 import com.animatord.data.DrawingTool
 import com.animatord.data.NormalizedPoint
+import java.io.ByteArrayOutputStream
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 @Composable
 fun DrawingCanvas(
@@ -30,9 +47,12 @@ fun DrawingCanvas(
     color: Int,
     brushSize: Float,
     enabled: Boolean,
+    zoom: Float,
+    onZoomChange: (Float) -> Unit,
     onObjectsChanged: (List<DrawObject>) -> Unit,
     onSelectionChanged: (Set<String>) -> Unit,
     onColorPicked: (Int) -> Unit,
+    onTextRequested: (NormalizedPoint) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var preview by remember { mutableStateOf<DrawObject?>(null) }
@@ -42,13 +62,53 @@ fun DrawingCanvas(
     val latestOnObjectsChanged by rememberUpdatedState(onObjectsChanged)
     val latestOnSelectionChanged by rememberUpdatedState(onSelectionChanged)
     val latestOnColorPicked by rememberUpdatedState(onColorPicked)
+    val latestOnTextRequested by rememberUpdatedState(onTextRequested)
     val latestColor by rememberUpdatedState(color)
     val latestBrushSize by rememberUpdatedState(brushSize)
+    val latestZoom by rememberUpdatedState(zoom)
+    val latestOnZoomChange by rememberUpdatedState(onZoomChange)
+
+    val rasterImages = remember(objects) {
+        objects.mapNotNull { obj ->
+            val encoded = obj.rasterPngBase64 ?: return@mapNotNull null
+            runCatching {
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                obj.id to BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }.getOrNull()?.second?.let { image -> obj.id to image }
+        }.toMap()
+    }
 
     Canvas(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White)
+            .graphicsLayer {
+                scaleX = zoom
+                scaleY = zoom
+                transformOrigin = TransformOrigin.Center
+            }
+            .pointerInput(enabled) {
+                if (enabled) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.size >= 2) {
+                                val a = pressed[0]
+                                val b = pressed[1]
+                                val previousDistance = distance(a.previousPosition, b.previousPosition)
+                                val currentDistance = distance(a.position, b.position)
+                                if (previousDistance > 1f && currentDistance > 1f) {
+                                    latestOnZoomChange(
+                                        (latestZoom * currentDistance / previousDistance).coerceIn(0.5f, 4f)
+                                    )
+                                }
+                                pressed.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
+            }
             .pointerInput(tool, enabled) {
                 if (enabled) {
                     detectTapGestures { position ->
@@ -56,17 +116,23 @@ fun DrawingCanvas(
                             (position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
                             (position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                         )
-                        val target = latestObjects.lastOrNull { contains(it, point) }
+                        val target = latestObjects.lastOrNull {
+                            it.tool != DrawingTool.FILL_REGION && contains(it, point)
+                        }
                         when (tool) {
-                            DrawingTool.FILL -> if (target != null) {
-                                latestOnObjectsChanged(latestObjects.map {
-                                    if (it.id == target.id) it.copy(filled = true, color = latestColor) else it
-                                })
+                            DrawingTool.FILL -> {
+                                val fill = createFloodFillLayer(
+                                    latestObjects, point, latestColor,
+                                    size.width.toInt().coerceAtLeast(1),
+                                    size.height.toInt().coerceAtLeast(1)
+                                )
+                                if (fill != null) latestOnObjectsChanged(latestObjects + fill)
                             }
                             DrawingTool.EYEDROPPER -> target?.let { latestOnColorPicked(it.color) }
                             DrawingTool.SELECT, DrawingTool.MOVE -> {
                                 latestOnSelectionChanged(if (target == null) emptySet() else setOf(target.id))
                             }
+                            DrawingTool.TEXT -> latestOnTextRequested(point)
                             else -> Unit
                         }
                     }
@@ -82,7 +148,9 @@ fun DrawingCanvas(
                                 (position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
                                 (position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                             )
-                            val topObject = latestObjects.lastOrNull { contains(it, start) }
+                            val topObject = latestObjects.lastOrNull {
+                                it.tool != DrawingTool.FILL_REGION && contains(it, start)
+                            }
                             dragIds = when (tool) {
                                 DrawingTool.MOVE -> {
                                     if (latestSelected.isNotEmpty()) latestSelected
@@ -128,9 +196,6 @@ fun DrawingCanvas(
                                 DrawingTool.RECTANGLE, DrawingTool.OVAL, DrawingTool.LINE -> {
                                     preview = shapeObject(tool, start, current, latestColor, latestBrushSize)
                                 }
-                                DrawingTool.SELECT -> {
-                                    preview = shapeObject(DrawingTool.RECTANGLE, start, current, 0xFF4A70D8.toInt(), 0.002f)
-                                }
                                 DrawingTool.MOVE -> {
                                     val dx = dragAmount.x / size.width.coerceAtLeast(1)
                                     val dy = dragAmount.y / size.height.coerceAtLeast(1)
@@ -150,12 +215,6 @@ fun DrawingCanvas(
                                 DrawingTool.RECTANGLE, DrawingTool.OVAL, DrawingTool.LINE -> {
                                     if (finished != null) latestOnObjectsChanged(latestObjects + finished)
                                 }
-                                DrawingTool.SELECT -> {
-                                    if (finished != null) {
-                                        val selection = latestObjects.filter { intersects(it, finished) }.map { it.id }.toSet()
-                                        latestOnSelectionChanged(selection)
-                                    }
-                                }
                                 else -> Unit
                             }
                             preview = null
@@ -167,7 +226,14 @@ fun DrawingCanvas(
     ) {
         drawRect(Color.White)
         val all = latestObjects + listOfNotNull(preview)
-        all.forEach { obj -> drawObject(obj) }
+        all.forEach { obj ->
+            val raster = rasterImages[obj.id]
+            if (raster != null) {
+                drawImage(raster, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+            } else {
+                drawObject(obj)
+            }
+        }
         latestObjects.filter { it.id in latestSelected }.forEach { obj ->
             val l = obj.left * size.width
             val t = obj.top * size.height
@@ -176,11 +242,17 @@ fun DrawingCanvas(
             drawRect(
                 color = Color(0xFF4A70D8),
                 topLeft = Offset(min(l, r), min(t, b)),
-                size = androidx.compose.ui.geometry.Size(max(2f, kotlin.math.abs(r - l)), max(2f, kotlin.math.abs(b - t))),
+                size = androidx.compose.ui.geometry.Size(max(2f, abs(r - l)), max(2f, abs(b - t))),
                 style = Stroke(width = 2.dp.toPx())
             )
         }
     }
+}
+
+private fun distance(a: Offset, b: Offset): Float {
+    val dx = a.x - b.x
+    val dy = a.y - b.y
+    return sqrt(dx * dx + dy * dy)
 }
 
 private fun shapeObject(
@@ -209,13 +281,6 @@ private fun contains(obj: DrawObject, point: NormalizedPoint): Boolean {
         point.y >= t - pad && point.y <= b + pad
 }
 
-private fun intersects(a: DrawObject, b: DrawObject): Boolean {
-    return min(a.left, a.right) <= max(b.left, b.right) &&
-        max(a.left, a.right) >= min(b.left, b.right) &&
-        min(a.top, a.bottom) <= max(b.top, b.bottom) &&
-        max(a.top, a.bottom) >= min(b.top, b.bottom)
-}
-
 private fun moveObject(obj: DrawObject, dx: Float, dy: Float): DrawObject =
     obj.copy(
         left = (obj.left + dx).coerceIn(-1f, 2f),
@@ -227,7 +292,7 @@ private fun moveObject(obj: DrawObject, dx: Float, dy: Float): DrawObject =
         }
     )
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawObject(obj: DrawObject) {
+private fun DrawScope.drawObject(obj: DrawObject) {
     val stroke = max(1f, obj.strokeWidth * size.minDimension)
     val paintColor = if (obj.tool == DrawingTool.ERASER) Color.White else Color(obj.color)
     val l = min(obj.left, obj.right) * size.width
@@ -266,6 +331,151 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawObject(obj: Dra
             strokeWidth = stroke,
             cap = StrokeCap.Round
         )
+        DrawingTool.TEXT -> drawIntoCanvas { canvas ->
+            val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                color = obj.color
+                textSize = obj.textSize * size.height
+                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            }
+            canvas.nativeCanvas.drawText(obj.text, obj.left * size.width, obj.top * size.height + paint.textSize, paint)
+        }
+        else -> Unit
+    }
+}
+
+private fun createFloodFillLayer(
+    objects: List<DrawObject>,
+    point: NormalizedPoint,
+    fillColor: Int,
+    viewWidth: Int,
+    viewHeight: Int
+): DrawObject? {
+    val downScale = min(1f, 720f / max(viewWidth, viewHeight).toFloat())
+    val width = (viewWidth * downScale).toInt().coerceAtLeast(1)
+    val height = (viewHeight * downScale).toInt().coerceAtLeast(1)
+    val total = width * height
+    val source = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val sourceCanvas = android.graphics.Canvas(source)
+    sourceCanvas.drawColor(android.graphics.Color.WHITE)
+    objects.forEach { obj -> drawObjectToBitmap(sourceCanvas, obj, width, height) }
+
+    val pixels = IntArray(total)
+    source.getPixels(pixels, 0, width, 0, 0, width, height)
+    val seedX = (point.x * width).toInt().coerceIn(0, width - 1)
+    val seedY = (point.y * height).toInt().coerceIn(0, height - 1)
+    val seed = seedY * width + seedX
+    val targetColor = pixels[seed]
+    if (colorDistance(targetColor, fillColor) < 5) {
+        source.recycle()
+        return null
+    }
+
+    val visited = BooleanArray(total)
+    val queue = IntArray(total)
+    var head = 0
+    var tail = 0
+    if (matchesColor(pixels[seed], targetColor)) {
+        queue[tail++] = seed
+        visited[seed] = true
+    }
+    val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val fillPixels = IntArray(total)
+    while (head < tail) {
+        val index = queue[head++]
+        fillPixels[index] = fillColor
+        val x = index % width
+        val y = index / width
+
+        fun add(neighbor: Int) {
+            if (!visited[neighbor] && matchesColor(pixels[neighbor], targetColor)) {
+                visited[neighbor] = true
+                queue[tail++] = neighbor
+            }
+        }
+        if (x > 0) add(index - 1)
+        if (x + 1 < width) add(index + 1)
+        if (y > 0) add(index - width)
+        if (y + 1 < height) add(index + width)
+    }
+    output.setPixels(fillPixels, 0, width, 0, 0, width, height)
+    source.recycle()
+
+    val bytes = ByteArrayOutputStream()
+    output.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+    output.recycle()
+    val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+    if (tail == 0) return null
+    return DrawObject(
+        tool = DrawingTool.FILL_REGION,
+        left = 0f,
+        top = 0f,
+        right = 1f,
+        bottom = 1f,
+        color = fillColor,
+        filled = true,
+        rasterPngBase64 = encoded
+    )
+}
+
+private fun matchesColor(a: Int, b: Int): Boolean = colorDistance(a, b) <= 28
+
+private fun colorDistance(a: Int, b: Int): Int {
+    val dr = android.graphics.Color.red(a) - android.graphics.Color.red(b)
+    val dg = android.graphics.Color.green(a) - android.graphics.Color.green(b)
+    val db = android.graphics.Color.blue(a) - android.graphics.Color.blue(b)
+    val da = android.graphics.Color.alpha(a) - android.graphics.Color.alpha(b)
+    return dr * dr + dg * dg + db * db + da * da
+}
+
+private fun drawObjectToBitmap(canvas: android.graphics.Canvas, obj: DrawObject, width: Int, height: Int) {
+    obj.rasterPngBase64?.let { encoded ->
+        runCatching {
+            val data = Base64.decode(encoded, Base64.DEFAULT)
+            val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size)
+            if (bitmap != null) {
+                canvas.drawBitmap(bitmap, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), null)
+                bitmap.recycle()
+            }
+        }
+        return
+    }
+    val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = if (obj.tool == DrawingTool.ERASER) android.graphics.Color.WHITE else obj.color
+        strokeWidth = max(1f, obj.strokeWidth * min(width, height))
+        strokeCap = AndroidPaint.Cap.ROUND
+        strokeJoin = AndroidPaint.Join.ROUND
+        style = if (obj.filled) AndroidPaint.Style.FILL else AndroidPaint.Style.STROKE
+    }
+    val left = min(obj.left, obj.right) * width
+    val top = min(obj.top, obj.bottom) * height
+    val right = max(obj.left, obj.right) * width
+    val bottom = max(obj.top, obj.bottom) * height
+    when (obj.tool) {
+        DrawingTool.BRUSH, DrawingTool.ERASER -> {
+            if (obj.points.size == 1) {
+                val p = obj.points.first()
+                paint.style = AndroidPaint.Style.FILL
+                canvas.drawCircle(p.x * width, p.y * height, paint.strokeWidth / 2f, paint)
+            } else if (obj.points.size > 1) {
+                val path = android.graphics.Path().apply {
+                    moveTo(obj.points.first().x * width, obj.points.first().y * height)
+                    obj.points.drop(1).forEach { lineTo(it.x * width, it.y * height) }
+                }
+                paint.style = AndroidPaint.Style.STROKE
+                canvas.drawPath(path, paint)
+            }
+        }
+        DrawingTool.RECTANGLE -> canvas.drawRect(RectF(left, top, right, bottom), paint)
+        DrawingTool.OVAL -> canvas.drawOval(RectF(left, top, right, bottom), paint)
+        DrawingTool.LINE -> {
+            paint.style = AndroidPaint.Style.STROKE
+            canvas.drawLine(obj.left * width, obj.top * height, obj.right * width, obj.bottom * height, paint)
+        }
+        DrawingTool.TEXT -> {
+            paint.style = AndroidPaint.Style.FILL
+            paint.textSize = obj.textSize * height
+            canvas.drawText(obj.text, obj.left * width, obj.top * height + paint.textSize, paint)
+        }
         else -> Unit
     }
 }
