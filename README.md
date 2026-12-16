@@ -1,21 +1,26 @@
 # Animator_D
 
-A light-themed Android 2D frame-by-frame animation editor built with Kotlin and Jetpack Compose.
+A light-themed Android 2D animation editor built with Kotlin and Jetpack Compose.
 
-## Features
+## Current features
 
-- Local animation library and named projects
-- Drawing tools: brush, eraser, rectangle, ellipse and line
-- Color palette, brush-size control, fill and eyedropper
-- Select and move vector objects
-- Frame timeline, duplicate/add/delete frames and per-frame duration
-- Optional smooth interpolation between matching objects
-- Playback preview
-- Automatic local saving every 10 seconds
-- Import/export project files and MP4 export
+- Local library of named animation projects
+- Autosave every 10 seconds and on exit
+- Brush, eraser, rectangle, oval and line tools
+- Brush-size control and a preset color palette
+- HSV color square, hue slider and alpha/transparency control
+- Contiguous pixel flood fill: fills only the connected region matching the tapped pixel color, with other colors acting as boundaries
+- Eyedropper, region selection and object movement
+- Text tool with the selected color
+- Frame timeline, duplicate/add/delete, per-frame duration
+- Manual frame duration in milliseconds, seconds, minutes or hours
+- Playback preview and smooth interpolation between matching object IDs
+- Scrollable editor layout, pinch zoom, two-finger pan and zoom buttons
+- Native MP4 export, including text and raster fill layers
+- Import and export of editable project files
 
 ## Build
 
-Open this repository in Android Studio (Hedgehog or newer), allow Gradle sync, then run the `app` configuration on an Android device (minimum Android 8.0 / API 26).
+Open in Android Studio, allow Gradle sync and run the app configuration on an Android device.
 
-A GitHub Actions workflow builds a debug APK on pushes to `main`.
+GitHub Actions builds a debug APK on every push to main. The APK is published as the Animator_D-debug-apk workflow artifact.
