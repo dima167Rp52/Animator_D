@@ -88,19 +88,43 @@ fun DrawingCanvas(
                         }
                         when (tool) {
                             DrawingTool.FILL -> {
-                                val fill = createFloodFillLayer(
-                                    latestObjects, point, latestColor,
-                                    size.width.toInt().coerceAtLeast(1),
-                                    size.height.toInt().coerceAtLeast(1)
-                                )
-                                if (fill != null) {
+                                val viewWidth = size.width.toInt().coerceAtLeast(1)
+                                val viewHeight = size.height.toInt().coerceAtLeast(1)
+                                val shapeTarget = latestObjects.lastOrNull {
+                                    isInsideFillableShape(it, point, viewWidth, viewHeight)
+                                }
+                                if (shapeTarget != null) {
                                     latestOnBeforeObjectsChanged()
-                                    latestOnObjectsChanged(latestObjects + fill)
+                                    latestOnObjectsChanged(latestObjects.map { obj ->
+                                        if (obj.id == shapeTarget.id) obj.copy(filled = true, color = latestColor)
+                                        else obj
+                                    })
+                                } else {
+                                    val fill = createFloodFillLayer(
+                                        latestObjects, point, latestColor, viewWidth, viewHeight
+                                    )
+                                    if (fill != null) {
+                                        latestOnBeforeObjectsChanged()
+                                        val insertAt = latestObjects.indexOfFirst { it.tool != DrawingTool.FILL_REGION }
+                                            .let { if (it < 0) latestObjects.size else it }
+                                        val updated = latestObjects.toMutableList().apply { add(insertAt, fill) }
+                                        latestOnObjectsChanged(updated)
+                                    }
                                 }
                             }
                             DrawingTool.EYEDROPPER -> target?.let { latestOnColorPicked(it.color) }
-                            DrawingTool.SELECT, DrawingTool.MOVE -> {
-                                latestOnSelectionChanged(if (target == null) emptySet() else setOf(target.id))
+                            DrawingTool.SELECT -> {
+                                if (target == null) {
+                                    latestOnSelectionChanged(emptySet())
+                                } else {
+                                    val ids = idsForObjectGroup(latestObjects, target)
+                                    val next = if (ids.all { it in latestSelected }) latestSelected - ids else latestSelected + ids
+                                    latestOnSelectionChanged(next)
+                                }
+                            }
+                            DrawingTool.MOVE -> {
+                                if (target == null) latestOnSelectionChanged(emptySet())
+                                else latestOnSelectionChanged(idsForObjectGroup(latestObjects, target))
                             }
                             DrawingTool.TEXT -> latestOnTextRequested(point)
                             else -> Unit
@@ -120,12 +144,11 @@ fun DrawingCanvas(
                             val topObject = latestObjects.lastOrNull {
                                 it.tool != DrawingTool.FILL_REGION && contains(it, start)
                             }
-                            dragIds = when (tool) {
-                                DrawingTool.MOVE -> {
-                                    if (latestSelected.isNotEmpty()) latestSelected
-                                    else if (topObject != null) setOf(topObject.id) else emptySet()
-                                }
-                                else -> emptySet()
+                            dragIds = when {
+                                tool != DrawingTool.MOVE || topObject == null -> emptySet()
+                                topObject.id in latestSelected ->
+                                    expandGroupedSelection(latestObjects, latestSelected)
+                                else -> idsForObjectGroup(latestObjects, topObject)
                             }
                             if (tool == DrawingTool.MOVE && dragIds.isNotEmpty()) {
                                 latestOnSelectionChanged(dragIds)
@@ -264,8 +287,46 @@ private fun contains(obj: DrawObject, point: NormalizedPoint): Boolean {
     val t = min(obj.top, obj.bottom)
     val b = max(obj.top, obj.bottom)
     val pad = max(obj.strokeWidth, 0.012f)
-    return point.x >= l - pad && point.x <= r + pad &&
-        point.y >= t - pad && point.y <= b + pad
+    if (point.x < l - pad || point.x > r + pad || point.y < t - pad || point.y > b + pad) return false
+    if (obj.tool == DrawingTool.OVAL) {
+        val rx = max((r - l) / 2f, 0.001f) + pad
+        val ry = max((b - t) / 2f, 0.001f) + pad
+        val dx = (point.x - (l + r) / 2f) / rx
+        val dy = (point.y - (t + b) / 2f) / ry
+        return dx * dx + dy * dy <= 1f
+    }
+    return true
+}
+
+private fun isInsideFillableShape(
+    obj: DrawObject,
+    point: NormalizedPoint,
+    viewWidth: Int,
+    viewHeight: Int
+): Boolean {
+    if (obj.tool != DrawingTool.RECTANGLE && obj.tool != DrawingTool.OVAL) return false
+    val l = min(obj.left, obj.right)
+    val r = max(obj.left, obj.right)
+    val t = min(obj.top, obj.bottom)
+    val b = max(obj.top, obj.bottom)
+    if (point.x < l || point.x > r || point.y < t || point.y > b) return false
+    if (obj.tool == DrawingTool.RECTANGLE) return true
+
+    val rx = max((r - l) * viewWidth / 2f, 0.001f)
+    val ry = max((b - t) * viewHeight / 2f, 0.001f)
+    val dx = (point.x - (l + r) * 0.5f) * viewWidth / rx
+    val dy = (point.y - (t + b) * 0.5f) * viewHeight / ry
+    return dx * dx + dy * dy <= 1f
+}
+
+private fun idsForObjectGroup(objects: List<DrawObject>, target: DrawObject): Set<String> {
+    val groupId = target.groupId ?: return setOf(target.id)
+    return objects.filter { it.groupId == groupId }.map { it.id }.toSet()
+}
+
+private fun expandGroupedSelection(objects: List<DrawObject>, selectedIds: Set<String>): Set<String> {
+    val selectedGroups = objects.filter { it.id in selectedIds }.mapNotNull { it.groupId }.toSet()
+    return selectedIds + objects.filter { it.groupId in selectedGroups }.map { it.id }
 }
 
 private fun moveObject(obj: DrawObject, dx: Float, dy: Float): DrawObject =
@@ -404,7 +465,7 @@ private fun createFloodFillLayer(
     )
 }
 
-private fun matchesColor(a: Int, b: Int): Boolean = colorDistance(a, b) <= 28
+private fun matchesColor(a: Int, b: Int): Boolean = colorDistance(a, b) <= 2_200
 
 private fun colorDistance(a: Int, b: Int): Int {
     val dr = android.graphics.Color.red(a) - android.graphics.Color.red(b)
