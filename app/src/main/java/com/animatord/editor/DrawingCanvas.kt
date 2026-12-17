@@ -326,7 +326,7 @@ private fun idsForObjectGroup(objects: List<DrawObject>, target: DrawObject): Se
 
 private fun expandGroupedSelection(objects: List<DrawObject>, selectedIds: Set<String>): Set<String> {
     val selectedGroups = objects.filter { it.id in selectedIds }.mapNotNull { it.groupId }.toSet()
-    return selectedIds + objects.filter { it.groupId in selectedGroups }.map { it.id }
+    return selectedIds + objects.filter { it.groupId != null && it.groupId in selectedGroups }.map { it.id }
 }
 
 private fun moveObject(obj: DrawObject, dx: Float, dy: Float): DrawObject =
