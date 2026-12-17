@@ -110,6 +110,15 @@ fun AnimationEditorScreen(
         updateCurrentFrame(currentFrame.copy(objects = objects))
     }
 
+    fun saveUndoCheckpoint() {
+        val snapshot = UndoEntry(currentFrame.id, currentFrame.objects)
+        val last = undoHistory.lastOrNull()
+        if (last?.frameId != snapshot.frameId || last.objects != snapshot.objects) {
+            undoHistory.add(snapshot)
+            if (undoHistory.size > 50) undoHistory.removeAt(0)
+        }
+    }
+
     fun selectObjectsByColor() {
         val selectedObject = currentFrame.objects.firstOrNull { it.id in selectedIds } ?: return
         selectedIds = currentFrame.objects
@@ -151,15 +160,6 @@ fun AnimationEditorScreen(
             if (obj.id in idsToUngroup) obj.copy(groupId = null) else obj
         })
         selectedIds = idsToUngroup
-    }
-
-    fun saveUndoCheckpoint() {
-        val snapshot = UndoEntry(currentFrame.id, currentFrame.objects)
-        val last = undoHistory.lastOrNull()
-        if (last?.frameId != snapshot.frameId || last.objects != snapshot.objects) {
-            undoHistory.add(snapshot)
-            if (undoHistory.size > 50) undoHistory.removeAt(0)
-        }
     }
 
     fun undoLastAction() {
