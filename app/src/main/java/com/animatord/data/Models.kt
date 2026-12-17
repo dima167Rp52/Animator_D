@@ -26,7 +26,8 @@ data class DrawObject(
     val points: List<NormalizedPoint> = emptyList(),
     val text: String = "",
     val textSize: Float = 0.045f,
-    val rasterPngBase64: String? = null
+    val rasterPngBase64: String? = null,
+    val groupId: String? = null
 )
 
 @Serializable
