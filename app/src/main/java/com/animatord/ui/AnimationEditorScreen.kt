@@ -110,6 +110,49 @@ fun AnimationEditorScreen(
         updateCurrentFrame(currentFrame.copy(objects = objects))
     }
 
+    fun selectObjectsByColor() {
+        val selectedObject = currentFrame.objects.firstOrNull { it.id in selectedIds } ?: return
+        selectedIds = currentFrame.objects
+            .filter { it.tool != DrawingTool.FILL_REGION && it.color == selectedObject.color }
+            .map { it.id }
+            .toSet()
+    }
+
+    fun groupSelectedObjects() {
+        val selectedGroupIds = currentFrame.objects
+            .filter { it.id in selectedIds }
+            .mapNotNull { it.groupId }
+            .toSet()
+        val idsToGroup = selectedIds + currentFrame.objects
+            .filter { it.groupId in selectedGroupIds }
+            .map { it.id }
+        if (idsToGroup.size < 2) return
+
+        saveUndoCheckpoint()
+        val newGroupId = java.util.UUID.randomUUID().toString()
+        changeObjects(currentFrame.objects.map { obj ->
+            if (obj.id in idsToGroup) obj.copy(groupId = newGroupId) else obj
+        })
+        selectedIds = idsToGroup
+    }
+
+    fun ungroupSelectedObjects() {
+        val selectedGroupIds = currentFrame.objects
+            .filter { it.id in selectedIds }
+            .mapNotNull { it.groupId }
+            .toSet()
+        val idsToUngroup = selectedIds + currentFrame.objects
+            .filter { it.groupId in selectedGroupIds }
+            .map { it.id }
+        if (selectedGroupIds.isEmpty()) return
+
+        saveUndoCheckpoint()
+        changeObjects(currentFrame.objects.map { obj ->
+            if (obj.id in idsToUngroup) obj.copy(groupId = null) else obj
+        })
+        selectedIds = idsToUngroup
+    }
+
     fun saveUndoCheckpoint() {
         val snapshot = UndoEntry(currentFrame.id, currentFrame.objects)
         val last = undoHistory.lastOrNull()
@@ -360,6 +403,37 @@ fun AnimationEditorScreen(
                     )
                 }
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    enabled = selectedIds.isNotEmpty(),
+                    onClick = ::selectObjectsByColor,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) { Text("По цвету") }
+                Button(
+                    enabled = selectedIds.size >= 2,
+                    onClick = ::groupSelectedObjects,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) { Text("Склеить") }
+                OutlinedButton(
+                    enabled = currentFrame.objects.any { it.id in selectedIds && it.groupId != null },
+                    onClick = ::ungroupSelectedObjects,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) { Text("Разъединить") }
+                TextButton(
+                    enabled = selectedIds.isNotEmpty(),
+                    onClick = { selectedIds = emptySet() }
+                ) { Text("Снять") }
+            }
+            Text(
+                "Выбрано: ${selectedIds.size}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Цвет", style = MaterialTheme.typography.labelMedium)
