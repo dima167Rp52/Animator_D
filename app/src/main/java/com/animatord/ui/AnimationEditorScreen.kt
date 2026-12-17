@@ -124,7 +124,7 @@ fun AnimationEditorScreen(
             .mapNotNull { it.groupId }
             .toSet()
         val idsToGroup = selectedIds + currentFrame.objects
-            .filter { it.groupId in selectedGroupIds }
+            .filter { it.groupId != null && it.groupId in selectedGroupIds }
             .map { it.id }
         if (idsToGroup.size < 2) return
 
@@ -142,7 +142,7 @@ fun AnimationEditorScreen(
             .mapNotNull { it.groupId }
             .toSet()
         val idsToUngroup = selectedIds + currentFrame.objects
-            .filter { it.groupId in selectedGroupIds }
+            .filter { it.groupId != null && it.groupId in selectedGroupIds }
             .map { it.id }
         if (selectedGroupIds.isEmpty()) return
 
